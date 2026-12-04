@@ -73,7 +73,9 @@ machine=$(readelf -h "$BIN" | sed -n 's/^ *Machine: *//p')
 # promises, or the package would install on systems where it cannot run.
 check_dep() {   # $1 = symbol prefix, $2 = Debian package name
     local need decl
-    need=$(readelf -W --dyn-syms "$BIN" | grep -o "@$1_[0-9.]*" | sed "s/^@$1_//" | sort -uV | tail -1)
+    # `|| true`: under pipefail, a binary with no $1_ symbols would otherwise
+    # end the script here without a message.
+    need=$(readelf -W --dyn-syms "$BIN" | { grep -o "@$1_[0-9.]*" || true; } | sed "s/^@$1_//" | sort -uV | tail -1)
     decl=$(sed -n "s/.*$2 (>= \([0-9.]*\)).*/\1/p" packaging/debian/control.in)
     [ -n "$decl" ] || die "control.in declares no '$2 (>= ...)' dependency"
     # Debian's symbols files map e.g. GCC_4.2.0 to libgcc-s1 (>= 4.2), and

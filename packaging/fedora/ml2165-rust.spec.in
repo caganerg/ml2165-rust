@@ -1,0 +1,46 @@
+# Template for packaging/build-rpm.sh, which fills in @VERSION@ and @RELEASE@
+# and appends %changelog from packaging/debian/changelog. The filter binary is
+# built and tested by the script beforehand; this spec only packages it.
+
+# The binary is already stripped (Cargo.toml: strip = true).
+%global debug_package %{nil}
+%global _build_id_links none
+
+Name:           ml2165-rust
+Version:        @VERSION@
+Release:        @RELEASE@%{?dist}
+Summary:        CUPS raster filter for the Samsung ML-2165 printer
+License:        GPL-2.0-only
+URL:            https://github.com/caganerg/ml2165-rust
+Source0:        rastertospl-rust
+Source1:        samsung-ml2165.ppd
+Source2:        README.md
+Source3:        LICENSE
+
+# glibc and libgcc_s requirements are generated from the binary by rpmbuild.
+Requires:       cups >= 2.4
+Requires:       cups-filters
+
+%description
+rastertospl-rust converts the CUPS raster stream (RaSt/RaS2/RaS3) into the
+native SPL2 / QPDL v3 format spoken by the Samsung ML-2165 monochrome
+laser printer: PJL job envelope, 17-byte page header, Algo 0x11
+RLE-compressed band records and checksums. The printer is driven over USB;
+network and wireless models are out of scope.
+
+The package ships the filter binary and the matching PPD.
+
+%install
+install -D -m 755 %{SOURCE0} %{buildroot}%{_prefix}/lib/cups/filter/rastertospl-rust
+install -D -m 644 %{SOURCE1} %{buildroot}%{_datadir}/ppd/%{name}/samsung-ml2165.ppd
+install -D -m 644 %{SOURCE2} %{buildroot}%{_pkgdocdir}/README.md
+install -D -m 644 %{SOURCE3} %{buildroot}%{_licensedir}/%{name}/LICENSE
+
+%files
+%{_prefix}/lib/cups/filter/rastertospl-rust
+%dir %{_datadir}/ppd/%{name}
+%{_datadir}/ppd/%{name}/samsung-ml2165.ppd
+%doc %{_pkgdocdir}/README.md
+%license %{_licensedir}/%{name}/LICENSE
+
+%changelog

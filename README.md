@@ -26,6 +26,7 @@ model.
 - CUPS (`lpadmin`, `lpinfo`, `cupstestppd`)
 - `dpkg-deb`, `readelf` and `gzip` to build the package — all part of a standard
   Debian install (`dpkg`, `binutils`, `gzip`); `dpkg-dev` is not needed
+- On Fedora, `rpmbuild` and `readelf` instead (`sudo dnf install rpm-build binutils`)
 - Printer powered on and attached over USB
 
 ## Installation
@@ -34,7 +35,8 @@ The Debian package is the supported way to install this driver. It puts the
 filter and the PPD where CUPS expects them, registers the PPD in CUPS' own
 driver database so the graphical tools can offer it by model name, and comes
 back out with `apt remove`. The target platforms are Debian 13 (trixie) and
-Debian 14. On anything else — or when working on the filter itself — use
+Debian 14; Fedora gets an equivalent RPM, see
+[Fedora](#fedora-rpm-package). On anything else — or when working on the filter itself — use
 [Manual installation](#manual-installation) further down instead.
 
 There is no install script: the steps below *are* the procedure. (The build
@@ -131,6 +133,26 @@ are pulled in if they are missing.
 The package installs two files — `/usr/lib/cups/filter/rastertospl-rust` and
 `/usr/share/ppd/ml2165-rust/samsung-ml2165.ppd` — plus the usual documentation
 under `/usr/share/doc/`. It does **not** create a print queue; that is step 5.
+
+#### Fedora (RPM package)
+
+On Fedora, steps 1, 4 and 5 are the same; steps 2 and 3 become:
+
+```sh
+sudo dnf install rpm-build binutils     # once, to build
+packaging/build-rpm.sh                  # writes dist/ml2165-rust-<version>-<release>.<dist>.<arch>.rpm
+sudo dnf install ./dist/ml2165-rust-1.2.1-1.fc45.x86_64.rpm
+```
+
+The script makes the same version checks as `build-deb.sh` — the version still
+comes from `packaging/debian/changelog`, which also becomes the RPM's
+`%changelog` — runs the tests and packages the binary with the spec template in
+`packaging/fedora/`. It builds for the machine's own architecture only (x86_64
+or aarch64); there is no cross build. The glibc and `libgcc_s` requirements are
+not declared by hand: `rpmbuild` reads them off the binary. The RPM installs the
+same files in the same places as the `.deb` (the licence under
+`/usr/share/licenses/`), so the queue in step 5 is registered identically, and it
+is just as reproducible. It comes back out with `sudo dnf remove ml2165-rust`.
 
 ### 4. Find your printer's device URI
 
@@ -288,7 +310,7 @@ here. If the command prints nothing, no queue needs the filter any more. If the
 driver came from the package, that is all `apt` needs:
 
 ```sh
-sudo apt remove ml2165-rust
+sudo apt remove ml2165-rust      # Fedora: sudo dnf remove ml2165-rust
 ```
 
 If it was installed by hand, delete the binary the same way:
@@ -344,6 +366,8 @@ A well-formed `out.spl` starts with `\x1b%-12345X@PJL`, contains
 - `packaging/build-deb.sh` — builds the `.deb` (see [Build the package](#2-build-the-package))
 - `packaging/debian/` — `control.in` (template), `copyright` and `changelog`; the
   changelog's first line sets the package version
+- `packaging/build-rpm.sh` — builds the Fedora `.rpm` (see [Fedora](#fedora-rpm-package))
+- `packaging/fedora/` — `ml2165-rust.spec.in`, the spec template
 
 ## License
 
