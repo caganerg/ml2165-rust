@@ -520,8 +520,8 @@ impl<W: Write> SplStreamWriter<W> {
         header[0x7..0x9].copy_from_slice(&config.height_pixels.to_be_bytes());
         header[0x9] = config.paper_source as u8;
         header[0xA] = 0x00; // unknownByte1
-                            // Dupleks baytları, SpliX'in tek taraflı (Simplex) değerleri:
-                            // `duplex = 1` (sezgiye aykırı ama SpliX'te Simplex 1'dir), `tumble = 0`.
+        // Dupleks baytları, SpliX'in tek taraflı (Simplex) değerleri:
+        // `duplex = 1` (sezgiye aykırı ama SpliX'te Simplex 1'dir), `tumble = 0`.
         header[0xB] = 0x01;
         header[0xC] = 0x00;
         header[0xD] = 0x00; // unknownByte2
@@ -707,7 +707,7 @@ mod tests {
     /// yalnızca PPD'nin sunduğu çiftler geçerli.
     #[test]
     fn test_resolution_mapping_is_exact_and_pair_aware() {
-        use SplResolution::{Dpi1200, Dpi300, Dpi600};
+        use SplResolution::{Dpi300, Dpi600, Dpi1200};
 
         let pair = SplResolution::from_dpi_pair;
         assert_eq!(pair(300, 300), Some((Dpi300, Dpi300)));

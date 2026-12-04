@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use raster::{CupsColorOrder, CupsColorSpace, CupsRasterReader, PageHeader};
 use spl::{
-    current_service_date, JobConfig, PageConfig, SplPaperSize, SplPaperSource, SplResolution,
-    SplStreamWriter,
+    JobConfig, PageConfig, SplPaperSize, SplPaperSource, SplResolution, SplStreamWriter,
+    current_service_date,
 };
 
 /// CUPS filtre argümanları: `filter job-id user title num-copies options [filename]`
