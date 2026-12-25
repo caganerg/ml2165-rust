@@ -141,10 +141,10 @@ Copy the resulting `.deb` to the arm64 machine and continue with step 3.
 
 ```sh
 # Debian
-sudo apt install ./dist/ml2165-rust_1.2.1-1_amd64.deb
+sudo apt install ./dist/ml2165-rust_1.2.2-1_amd64.deb
 
 # Fedora
-sudo dnf install ./dist/ml2165-rust-1.2.1-1.fc45.x86_64.rpm
+sudo dnf install ./dist/ml2165-rust-1.2.2-1.fc45.x86_64.rpm
 ```
 
 On Debian, use `apt install` rather than `dpkg -i` so that missing dependencies

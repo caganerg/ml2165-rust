@@ -1,3 +1,23 @@
+ml2165-rust (1.2.2-1) stable; urgency=medium
+
+  * Accept A6 as cups-filters 2.x reports it (298x420 pt instead of the
+    PPD's 297x420). Every A6 job was rejected on such systems.
+  * Read the unrounded left margin (12.5 pt) from the raster header instead
+    of the integer field, where cups-filters rounds it up to 13. At
+    1200x600 and 1200x1200 DPI one more byte (0.17 mm) of the left edge is
+    printed; the output at 300 and 600 DPI is unchanged.
+  * Report a page to CUPS after it has been sent, so a rejected, truncated
+    or cancelled page no longer counts against page quotas.
+  * Print the usage message for unknown arguments such as --help instead of
+    waiting for input, and open files whose names are not valid UTF-8.
+  * Correct the colour space names in error messages.
+  * Replace the old samsung-ml2160-rust package on upgrade instead of
+    failing on the shared filter path, and add the missing Copyright field.
+  * The Fedora package owns its documentation and license directories.
+  * Both build scripts stop before building if the git history is missing.
+
+ -- CUPS Raster Filter Developer <caganergun@tutanota.com>  Fri, 25 Dec 2026 23:28:25 +0300
+
 ml2165-rust (1.2.1-1) stable; urgency=low
 
   * Remove the SpliX driver attributes from the PPD (*QPDL QPDLVersion,
