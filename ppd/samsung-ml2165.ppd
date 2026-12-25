@@ -99,10 +99,10 @@
 *% Kenar boşlukları OpenPrinting SpliX'in `ml2165.ppd` dosyasından birebir
 *% alındı: dört kenarda da 12,5 pt (~4,4 mm).
 *%
-*% DİKKAT: CUPS, Raster başlığının `Margins[]` alanını KIRPARAK tamsayıya
-*% çevirir (cups/raster-interpret.c: `h->Margins[0] = (unsigned)(left * ...)`),
-*% yani 12,5 pt filtreye 12 pt olarak ulaşır. Filtrenin `hard_margin_bytes`
-*% hesabı bu 12 pt üzerinden çalışır.
+*% DİKKAT: Raster başlığının `Margins[]` alanı tamsayıdır; 12,5 pt oraya
+*% 13 olarak yazılır. Filtre bu yüzden
+*% yuvarlanmamış değeri `cupsImagingBBox[0]` alanından okur ve yalnızca o
+*% yoksa `Margins[0]`'a döner (src/raster.rs `left_margin_pt`).
 *DefaultImageableArea: A4
 *ImageableArea A4/A4: "12.5 12.5 582.5 829.5"
 *ImageableArea Letter/US Letter: "12.5 12.5 599.5 779.5"

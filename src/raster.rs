@@ -72,12 +72,13 @@ impl CupsColorSpace {
 impl fmt::Display for CupsColorSpace {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let name = match self.0 {
-            0 => "W (White=0 Grayscale)",
+            0 => "W (gri ton, 0 = siyah)",
             1 => "RGB",
             2 => "RGBA",
-            3 => "K (Black=0 Grayscale)",
+            3 => "K (siyah, 0 = beyaz)",
             4 => "CMY",
-            5 => "CMYK",
+            5 => "YMC",
+            6 => "CMYK",
             18 => "sGray (sRGB Grayscale)",
             19 => "sRGB",
             20 => "AdobeRGB",
@@ -115,7 +116,8 @@ pub struct PageHeader {
     pub media_type: String,
     /// `HWResolution` (276..284) — [X DPI, Y DPI]
     pub hw_resolution: [u32; 2],
-    /// `Margins` (312..320) — [sol, alt] pt; PPD `*ImageableArea`'dan.
+    /// `Margins` (312..320) — [sol, alt] pt; PPD `*ImageableArea`'dan, tamsayı.
+    /// Yerleşim hesabı için bkz. `left_margin_pt`.
     pub margins: [u32; 2],
     /// `MediaPosition` (324) — PPD `*InputSlot`, QPDL kağıt kaynağı kodu.
     pub media_position: u32,
@@ -139,6 +141,9 @@ pub struct PageHeader {
     pub color_space: CupsColorSpace,
     /// `cupsCompression` (404) — sürücüye özel ipucu, akış sıkıştırması değil.
     pub compression: u32,
+    /// `cupsImagingBBox[0]` (436..440, yalnızca v2/v3; v1'de 0) — sol kenar
+    /// boşluğunun yuvarlanmamış hâli, pt.
+    pub imaging_bbox_left: f32,
     /// `cupsPageSizeName` (1732..1796, yalnızca v2/v3) — teşhis için.
     pub page_size_name: Option<String>,
 }
@@ -184,6 +189,11 @@ impl PageHeader {
         } else {
             None
         };
+        let imaging_bbox_left = if expected_size >= 1796 {
+            f32::from_bits(u32_at(436))
+        } else {
+            0.0
+        };
 
         Ok(Self {
             media_type: Self::parse_c_string(&buf[128..192]),
@@ -200,8 +210,27 @@ impl PageHeader {
             color_order: CupsColorOrder::from(u32_at(396)),
             color_space: CupsColorSpace(u32_at(400)),
             compression: u32_at(404),
+            imaging_bbox_left,
             page_size_name,
         })
+    }
+
+    /// Sol kenar boşluğu (pt), başlığın taşıdığı en hassas değerle.
+    ///
+    /// `Margins[0]` tamsayıdır: PPD'deki 12,5 pt oraya 13 olarak yazılır
+    /// (cups-filters 1.28.17 ve 2.0.1 ile ölçüldü) ve 1200 DPI'da bir bayt
+    /// fazla kırpılırdı. `cupsImagingBBox[0]` aynı değeri kesirli taşır.
+    /// Yalnızca `Margins[0]`'ın yuvarlanmamış hâli olabilecek kadar yakınsa
+    /// (1 pt'den az fark) kullanılır; NaN, sonsuz, boş ya da ilgisiz bir değer
+    /// bu koşulu sağlamaz ve `Margins[0]`'a dönülür.
+    pub fn left_margin_pt(&self) -> f64 {
+        let margin = f64::from(self.margins[0]);
+        let bbox_left = f64::from(self.imaging_bbox_left);
+        if bbox_left > 0.0 && (bbox_left - margin).abs() < 1.0 {
+            bbox_left
+        } else {
+            margin
+        }
     }
 
     /// Sayfaya ait ham (sıkıştırılmamış) toplam piksel verisi boyutu.

@@ -40,7 +40,9 @@ install -D -m 644 %{SOURCE3} %{buildroot}%{_licensedir}/%{name}/LICENSE
 %{_prefix}/lib/cups/filter/rastertospl-rust
 %dir %{_datadir}/ppd/%{name}
 %{_datadir}/ppd/%{name}/samsung-ml2165.ppd
+%dir %{_pkgdocdir}
 %doc %{_pkgdocdir}/README.md
+%dir %{_licensedir}/%{name}
 %license %{_licensedir}/%{name}/LICENSE
 
 %changelog

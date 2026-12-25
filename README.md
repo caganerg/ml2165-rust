@@ -10,7 +10,7 @@ protocol implementation follows the source of the
 tested on real hardware.
 
 > [!NOTE]
-> **Status: complete.** All 86 unit tests pass, and the page geometry has been
+> **Status: complete.** All 90 unit tests pass, and the page geometry has been
 > verified by measuring printed calibration pages. No further development is
 > planned; bug reports and pull requests are still welcome.
 
@@ -40,6 +40,8 @@ No other models are supported.
 **To build**
 
 - Rust toolchain 1.97.1 or newer (set as `rust-version` in `Cargo.toml`)
+- `git`, and a clone of this repository: package timestamps come from the last
+  commit
 - Debian: `dpkg-deb`, `readelf`, `gzip` (included in a standard install)
 - Fedora: `rpm-build`, `binutils`
 
@@ -86,7 +88,7 @@ find . -path ./target -prune -o -perm /022 -print
 
 ```sh
 packaging/build-deb.sh
-# Output: dist/ml2165-rust_<version>_amd64.deb
+# Output: dist/ml2165-rust_<version>-<revision>_amd64.deb
 ```
 
 **Fedora (x86_64 or aarch64)**
@@ -102,7 +104,8 @@ builds the release binary and creates the package. It stops with an error if:
 
 - the versions in `Cargo.toml`, the PPD and `packaging/debian/changelog` do not
   match (the changelog is the single source of the version), or
-- the binary needs a newer glibc or `libgcc_s` than the package declares.
+- (Debian) the binary needs a newer glibc or `libgcc_s` than the package
+  declares. For the RPM, `rpmbuild` reads these requirements from the binary.
 
 Builds are reproducible: the same commit and toolchain produce a byte-identical
 package. The script prints the file list and SHA-256 when it finishes.
@@ -118,7 +121,7 @@ sudo dpkg --add-architecture arm64
 sudo apt update
 sudo apt install libstd-rust-dev:arm64 gcc-aarch64-linux-gnu
 packaging/build-deb.sh arm64
-# Output: dist/ml2165-rust_<version>_arm64.deb
+# Output: dist/ml2165-rust_<version>-<revision>_arm64.deb
 ```
 
 Use Debian's own `rustc`; the official Rust tarballs do not work with
@@ -287,7 +290,7 @@ sudo rm -f /usr/lib/cups/filter/rastertospl-rust     # Manual installation
 cargo test
 ```
 
-The 86 unit tests cover:
+The 90 unit tests cover:
 
 - the CUPS raster parser (v1, v2, v3, both byte orders)
 - page header validation and memory limits

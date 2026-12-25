@@ -60,7 +60,9 @@ impl SplPaperSize {
             (612, 792) | (792, 612) => SplPaperSize::Letter,
             (612, 1008) | (1008, 612) => SplPaperSize::Legal,
             (420, 595) | (595, 420) => SplPaperSize::A5,
-            (297, 420) | (420, 297) => SplPaperSize::A6,
+            // A6 = 297,64 pt: PPD 297 der, ama cups-filters 2.x ölçüyü mm'den
+            // yeniden hesaplayıp başlığa 298 yazar.
+            (297 | 298, 420) | (420, 297 | 298) => SplPaperSize::A6,
             (522, 756) | (756, 522) => SplPaperSize::Executive,
             // Folio (F4) = 210x330 mm. 612x936 (8.5x13 inç) Folio değil,
             // FanFoldGermanLegal'dir; upstream SpliX'in ml2165.ppd'si de 595x935 der.

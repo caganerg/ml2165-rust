@@ -3,6 +3,8 @@ Upstream-Name: ml2165-rust
 Source: https://github.com/caganerg/ml2165-rust
 
 Files: *
+Copyright: 2026 CUPS Raster Filter Developer <caganergun@tutanota.com>
+           2006-2008 Aurélien Croc (AP²C)
 License: GPL-2
  The SPL2/QPDL protocol implementation is derived from the GPLv2-licensed
  OpenPrinting SpliX project, so this driver is licensed to match.

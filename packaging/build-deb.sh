@@ -42,6 +42,10 @@ PPD_VERSION=$(sed -n 's/^\*FileVersion: "\(.*\)"$/\1/p' ppd/samsung-ml2165.ppd)
 [ "$CARGO_VERSION" = "$UPSTREAM" ] || die "Cargo.toml says $CARGO_VERSION, changelog says $UPSTREAM"
 [ "$PPD_VERSION" = "$UPSTREAM" ] || die "PPD *FileVersion says $PPD_VERSION, changelog says $UPSTREAM"
 
+# Checked before the build: the package timestamps come from the last commit.
+SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) ||
+    die "cannot read the last commit; build from a git clone with git installed"
+export SOURCE_DATE_EPOCH
 if [ -n "$(git status --porcelain)" ]; then
     echo "build-deb: warning: uncommitted changes; this package does not match any commit" >&2
 fi
@@ -122,8 +126,7 @@ if grep '@[A-Z]*@' "$ROOT/DEBIAN/control"; then die "unfilled placeholder in con
 # ---- Build ------------------------------------------------------------------
 mkdir -p dist
 OUT=dist/${PKG}_${DEB_VERSION}_${ARCH}.deb
-SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) \
-    dpkg-deb --root-owner-group -Zxz --build "$ROOT" "$OUT" >/dev/null
+dpkg-deb --root-owner-group -Zxz --build "$ROOT" "$OUT" >/dev/null
 
 echo
 dpkg-deb --info "$OUT"

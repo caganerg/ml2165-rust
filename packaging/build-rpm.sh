@@ -52,6 +52,10 @@ PPD_VERSION=$(sed -n 's/^\*FileVersion: "\(.*\)"$/\1/p' ppd/samsung-ml2165.ppd)
 [ "$CARGO_VERSION" = "$UPSTREAM" ] || die "Cargo.toml says $CARGO_VERSION, changelog says $UPSTREAM"
 [ "$PPD_VERSION" = "$UPSTREAM" ] || die "PPD *FileVersion says $PPD_VERSION, changelog says $UPSTREAM"
 
+# Checked before the build: the package timestamps come from the last commit.
+SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) ||
+    die "cannot read the last commit; build from a git clone with git installed"
+export SOURCE_DATE_EPOCH
 if [ -n "$(git status --porcelain)" ]; then
     echo "build-rpm: warning: uncommitted changes; this package does not match any commit" >&2
 fi
@@ -113,8 +117,6 @@ SPEC=$STAGE/SPECS/$PKG.spec
 if grep '@[A-Z]*@' "$SPEC"; then die "unfilled placeholder in the spec"; fi
 
 # ---- Build ------------------------------------------------------------------
-SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
-export SOURCE_DATE_EPOCH
 rpmbuild -bb --quiet \
     --define "_topdir $STAGE" \
     --define "_rpmdir $STAGE/RPMS" \

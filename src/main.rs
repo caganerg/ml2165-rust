@@ -3,8 +3,10 @@ mod raster;
 mod spl;
 
 use std::env;
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Write};
+use std::path::PathBuf;
 use std::process;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -26,50 +28,53 @@ struct CupsFilterArgs {
     job_id: Option<String>,
     user: Option<String>,
     title: Option<String>,
-    filename: Option<String>,
+    /// Yol, metin alanlarının aksine UTF-8'e çevrilmez: kayıplı bir dönüşüm
+    /// başka bir dosyayı gösterirdi.
+    filename: Option<PathBuf>,
 }
 
 impl CupsFilterArgs {
-    fn parse(args: &[String]) -> Self {
-        if args.len() >= 6 {
-            Self {
-                job_id: Some(args[1].clone()),
-                user: Some(args[2].clone()),
-                title: Some(args[3].clone()),
-                filename: args.get(6).cloned(),
+    /// Program adı dahil argümanları ayrıştırır; tanınmayan bir çağrı biçimi
+    /// (`--help`, eksik ya da fazla argüman) için `None` döner.
+    ///
+    /// Metin alanları işi gönderen istemciden türetilir (ör. job-name) ve
+    /// geçersiz UTF-8 içerebilir; bunlar kayıplı çevrilir.
+    fn parse(args: &[OsString]) -> Option<Self> {
+        let text = |arg: &OsString| Some(arg.to_string_lossy().into_owned());
+        match args {
+            [_, job_id, user, title, _copies, _options, file @ ..] if file.len() <= 1 => {
+                Some(Self {
+                    job_id: text(job_id),
+                    user: text(user),
+                    title: text(title),
+                    filename: file.first().map(PathBuf::from),
+                })
             }
-        } else if args.len() == 2 && !args[1].starts_with('-') {
             // Doğrudan dosya modu: `cargo run -- dosya.raster`
-            Self {
-                filename: Some(args[1].clone()),
+            [_, file] if !file.as_encoded_bytes().starts_with(b"-") => Some(Self {
+                filename: Some(PathBuf::from(file)),
                 ..Self::default()
-            }
-        } else {
-            Self::default()
+            }),
+            _ => None,
         }
     }
 }
 
 fn main() {
-    // Argümanlar işi gönderen istemciden türetilir (ör. job-name) ve geçersiz
-    // UTF-8 içerebilir; `env::args()` buna panic ile tepki verirdi.
-    let raw_args: Vec<String> = env::args_os()
-        .map(|s| s.to_string_lossy().into_owned())
-        .collect();
+    // `env::args()` geçersiz UTF-8'e panic ile tepki verirdi.
+    let raw_args: Vec<OsString> = env::args_os().collect();
 
-    // Argümansız çalıştırma gerçek bir `cupsd` çağrısı değildir. CUPS'ın kendi
-    // filtreleri (`rastertopwg`, `pstops`) de bu durumda kullanım mesajı basıp
-    // 1 ile çıkar; MIME türlerini listeleyip 0 ile çıkmak backend'lere özgüdür.
-    if raw_args.len() <= 1 {
+    // Argümansız ya da tanınmayan argümanlarla çalıştırma gerçek bir `cupsd`
+    // çağrısı değildir. CUPS'ın kendi filtreleri (`rastertopwg`, `pstops`) de
+    // bu durumda kullanım mesajı basıp 1 ile çıkar; MIME türlerini listeleyip
+    // 0 ile çıkmak backend'lere özgüdür.
+    let Some(args) = CupsFilterArgs::parse(&raw_args) else {
         let prog = raw_args
             .first()
-            .cloned()
-            .unwrap_or_else(|| "rastertospl-rust".to_string());
+            .map_or("rastertospl-rust".into(), |arg| arg.to_string_lossy());
         eprintln!("Usage: {} job-id user title copies options [file]", prog);
         process::exit(1);
-    }
-
-    let args = CupsFilterArgs::parse(&raw_args);
+    };
 
     // Yazıcıya ilk bayt gitmeden kurulmalı; bkz. cancel.rs. Kurulamazsa iş
     // yine basılır, yalnızca iptal anında sonlanmaya döner.
@@ -96,14 +101,14 @@ fn main() {
         Some(path) => {
             eprintln!(
                 "DEBUG: CUPS Raster dosyadan okunuyor: {}",
-                quote_untrusted(path)
+                quote_untrusted(&path.to_string_lossy())
             );
             match File::open(path) {
                 Ok(file) => Box::new(BufReader::new(file)),
                 Err(err) => {
                     eprintln!(
                         "ERROR: Raster dosyası açılamadı {}: {}",
-                        quote_untrusted(path),
+                        quote_untrusted(&path.to_string_lossy()),
                         err
                     );
                     process::exit(1);
@@ -213,8 +218,8 @@ fn validate_page_header(header: &PageHeader) -> io::Result<PageGeometry> {
     // Sol kenar boşluğu yatay yerleşimi belirler (bkz. `band_placement`).
     // Sayfadan geniş bir değer anlamsızdır ve `hard_margin_bytes`taki
     // toplamayı taşırabilirdi; sayfa genişliği yukarıda kâğıt tablosuyla
-    // sınırlandığı için bu kontrol taşmayı da kapatır. PPD'deki değer 12,5 pt'dir, CUPS onu 12'ye
-    // kırpar.
+    // sınırlandığı için bu kontrol taşmayı da kapatır (`left_margin_pt` bu
+    // değerden 1 pt'den fazla ayrılamaz). PPD'deki 12,5 pt buraya 13 olarak gelir.
     if header.margins[0] >= header.page_size_points[0] {
         return invalid(format!(
             "Geçersiz sol kenar boşluğu: {} pt; sayfa genişliğinden ({} pt) küçük olmalı",
@@ -296,8 +301,8 @@ fn validate_page_header(header: &PageHeader) -> io::Result<PageGeometry> {
 
 /// Punto cinsinden bir uzunluğun verilen çözünürlükteki piksel karşılığı,
 /// yukarı yuvarlanmış (SpliX `ceil(convertToXResolution(pt))`).
-fn points_to_pixels(pt: u32, dpi: u32) -> u32 {
-    (pt as f64 * dpi as f64 / 72.0).ceil() as u32
+fn points_to_pixels(pt: impl Into<f64>, dpi: u32) -> u32 {
+    (pt.into() * dpi as f64 / 72.0).ceil() as u32
 }
 
 /// SpliX document.cpp `pageWidth`:
@@ -315,10 +320,10 @@ fn compute_page_width_pixels(page_size_pt: u32, x_dpi: u32) -> u32 {
 /// ```
 ///
 /// SpliX değeri PPD'nin `*ImageableArea` sol kenarından alır; bu filtre aynı
-/// değeri raster başlığının `Margins[0]` alanından okur (12,5 pt, CUPS
-/// tarafından 12'ye kırpılmış). 8'e hizalama şarttır: 12 pt @600 DPI = 100
-/// piksel -> 104 piksel = 13 bayt; bant tamponu bayt adreslidir.
-fn hard_margin_bytes(margin_pt: u32, x_dpi: u32) -> usize {
+/// değeri raster başlığından alır (bkz. `PageHeader::left_margin_pt`). 8'e
+/// hizalama şarttır: 12,5 pt @600 DPI = 105 piksel -> 112 piksel = 14 bayt;
+/// bant tamponu bayt adreslidir.
+fn hard_margin_bytes(margin_pt: f64, x_dpi: u32) -> usize {
     (((points_to_pixels(margin_pt, x_dpi) + 7) & !7) / 8) as usize
 }
 
@@ -342,9 +347,9 @@ struct BandPlacement {
 /// ```
 ///
 /// Net ofset `ortalama - hardMarginXInB`'dir. A4 @600 DPI'da ortalama
-/// `(620 - 595) / 2 = 12` bayt, sert kenar boşluğu 13 bayt: içerik bandın 0.
-/// sütunundan başlar. Dikeyde de net sıfırdır (ortalama 100 satır, sert kenar
-/// boşluğu 100 satır), bu yüzden sayfa döngüsü ilk satırı bandın 0. satırına
+/// `(620 - 594) / 2 = 13` bayt, sert kenar boşluğu 14 bayt: içerik bandın 0.
+/// sütunundan başlar. Dikeyde de net sıfırdır (ortalama 105 satır, sert kenar
+/// boşluğu 105 satır), bu yüzden sayfa döngüsü ilk satırı bandın 0. satırına
 /// yazar.
 fn band_placement(
     band_width_bytes: usize,
@@ -484,7 +489,6 @@ fn process_cups_raster_to_spl<R: Read, W: Write>(
         // sonu aynı değeri kullanır.
         let copies = sanitize_copies(header.num_copies);
 
-        eprintln!("PAGE: {} {}", page_number, copies);
         eprintln!("INFO: Sayfa {} başlatılıyor...", page_number);
 
         print_header_info(page_number, &header);
@@ -520,7 +524,7 @@ fn process_cups_raster_to_spl<R: Read, W: Write>(
         let page_height_u16 = to_u16(header.height, "Sayfa yüksekliği")?;
 
         let cups_line_bytes = header.bytes_per_line as usize;
-        let hard_margin = hard_margin_bytes(header.margins[0], header.hw_resolution[0]);
+        let hard_margin = hard_margin_bytes(header.left_margin_pt(), header.hw_resolution[0]);
         let placement = band_placement(band_width_bytes as usize, cups_line_bytes, hard_margin)?;
         if (band_width_bytes as usize) < cups_line_bytes {
             // Bant satırdan darsa sağ kenar kırpılır; sert kenar boşluğu da
@@ -589,6 +593,10 @@ fn process_cups_raster_to_spl<R: Read, W: Write>(
 
         spl_writer.end_page(copies)?;
 
+        // `cupsd` sayfa sayımını ve kotaları bu satırdan yürütür. SpliX gibi
+        // sayfa gönderildikten SONRA yazılır ki reddedilen ya da yarıda kalan
+        // bir sayfa kullanıcıya sayılmasın.
+        eprintln!("PAGE: {} {}", page_number, copies);
         eprintln!("INFO: Sayfa {} tamamlandı.\n", page_number);
 
         next_header = raster_reader.next_page_header()?;
@@ -844,6 +852,16 @@ mod tests {
         }
     }
 
+    /// Gerçek `cupsfilter` çıktısı (libcupsfilters 2.2.1): PPD'deki A6
+    /// 297x420 pt'dir ama başlığa 298x420 yazılır.
+    #[test]
+    fn test_validate_page_header_accepts_a6_as_rounded_by_cups_filters() {
+        let mut header = valid_header();
+        header.page_size_points = [298, 420];
+        let geometry = validate_page_header(&header).expect("A6 reddedildi");
+        assert_eq!(geometry.paper_size, SplPaperSize::A6);
+    }
+
     #[test]
     fn test_validate_page_header_rejects_unknown_paper_geometry() {
         let mut header = valid_header();
@@ -908,6 +926,8 @@ mod tests {
         media_type: &'static str,
         /// CUPS `Margins[0]` (PPD `*ImageableArea`nın sol kenar boşluğu, pt).
         margin_left_pt: u32,
+        /// CUPS `cupsImagingBBox[0]`; 0 = üretici doldurmamış.
+        bbox_left_pt: f32,
         /// Her raster satırı için kullanılacak desen; `None` = tamamen boş
         /// satır. Uzunluğu `bytes_per_line()` olmalıdır.
         line_pattern: Option<Vec<u8>>,
@@ -927,6 +947,7 @@ mod tests {
                 media_position: 0,
                 media_type: "",
                 margin_left_pt: 0,
+                bbox_left_pt: 0.0,
                 line_pattern: None,
             }
         }
@@ -953,6 +974,7 @@ mod tests {
             put(388, 1); // bits_per_pixel
             put(392, self.bytes_per_line());
             put(400, 3); // color_space = K
+            put(436, self.bbox_left_pt.to_bits()); // cupsImagingBBox[0]
             let media_type = self.media_type.as_bytes();
             buf[128..128 + media_type.len()].copy_from_slice(media_type);
             buf
@@ -1486,13 +1508,100 @@ mod tests {
     /// ve bant bir bayt kayar.
     #[test]
     fn test_hard_margin_matches_splix_alignment() {
-        // PPD'deki *ImageableArea sol kenar boşluğu 12,5 pt; CUPS bunu
-        // kırparak Margins[0] = 12 pt olarak yazar.
-        assert_eq!(hard_margin_bytes(12, 600), 13);
-        assert_eq!(hard_margin_bytes(12, 300), 7);
-        assert_eq!(hard_margin_bytes(12, 1200), 25);
+        // PPD'deki *ImageableArea sol kenar boşluğu: 12,5 pt.
+        assert_eq!(hard_margin_bytes(12.5, 300), 7);
+        assert_eq!(hard_margin_bytes(12.5, 600), 14);
+        assert_eq!(hard_margin_bytes(12.5, 1200), 27);
+        // Yalnızca tamsayı `Margins[0]` varsa.
+        assert_eq!(hard_margin_bytes(12.0, 600), 13);
+        assert_eq!(hard_margin_bytes(12.0, 300), 7);
+        assert_eq!(hard_margin_bytes(12.0, 1200), 25);
         // Kenar boşluğu bildirilmemişse kaydırma da yok.
-        assert_eq!(hard_margin_bytes(0, 600), 0);
+        assert_eq!(hard_margin_bytes(0.0, 600), 0);
+    }
+
+    /// Yerleşim, 12,5 pt'nin `Margins[0]`'a hangi yöne yuvarlandığından
+    /// bağımsız olmalı: kesirli değer `cupsImagingBBox[0]`'dan
+    /// gelir. Genişlik ve 12.500788, libcupsfilters 2.2.1'in A4 @1200 DPI
+    /// çıktısından ölçüldü (1189 B/satır).
+    #[test]
+    fn test_left_margin_prefers_unrounded_imaging_bbox() {
+        const MARKER_INDEX: usize = 3;
+        for margin in [12, 13] {
+            let mut spec = RasterSpec::a4(1200, 1200, 8);
+            spec.width_px = 9505;
+            spec.margin_left_pt = margin;
+            spec.bbox_left_pt = 12.500788;
+            let mut pattern = vec![0u8; 1189];
+            pattern[MARKER_INDEX] = 0xFF;
+            spec.line_pattern = Some(pattern);
+
+            // Ortalama (1240 - 1189) / 2 = 25 B, sert kenar 27 B: 2 B atlanır.
+            let band = first_band_buffer(&run_filter(spec.build()));
+            assert_eq!(
+                nonzero_columns_in_first_line(&band, QPDL_BAND_HEIGHT),
+                vec![MARKER_INDEX - 2],
+                "Margins[0] = {}",
+                margin
+            );
+        }
+    }
+
+    /// `Margins[0]`'ın yuvarlanmamış hâli olamayacak bir `cupsImagingBBox[0]`
+    /// yok sayılmalı.
+    #[test]
+    fn test_left_margin_falls_back_to_integer_margin() {
+        for bbox in [
+            0.0,
+            -12.5,
+            11.0,
+            14.0,
+            600.0,
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+        ] {
+            let mut header = valid_header();
+            header.margins[0] = 13;
+            header.imaging_bbox_left = bbox;
+            assert_eq!(header.left_margin_pt(), 13.0, "bbox = {}", bbox);
+        }
+    }
+
+    #[test]
+    fn test_args_accept_only_known_invocations() {
+        use std::os::unix::ffi::OsStringExt;
+        let parse = |args: &[&[u8]]| {
+            let args: Vec<OsString> = args
+                .iter()
+                .map(|arg| OsString::from_vec(arg.to_vec()))
+                .collect();
+            CupsFilterArgs::parse(&args)
+        };
+
+        let cups = parse(&[b"f", b"7", b"u", b"t\xff", b"1", b""]).unwrap();
+        assert_eq!(cups.job_id.as_deref(), Some("7"));
+        assert_eq!(cups.title.as_deref(), Some("t\u{FFFD}"));
+        assert_eq!(cups.filename, None);
+
+        // Dosya yolu, geçersiz UTF-8 içerse bile bayt bayt korunur.
+        let raw_path = PathBuf::from(OsString::from_vec(b"/tmp/a\xff".to_vec()));
+        let with_file = parse(&[b"f", b"7", b"u", b"t", b"1", b"", b"/tmp/a\xff"]).unwrap();
+        assert_eq!(with_file.filename, Some(raw_path.clone()));
+        let direct = parse(&[b"f", b"/tmp/a\xff"]).unwrap();
+        assert_eq!(direct.filename, Some(raw_path));
+
+        let rejected: [&[&[u8]]; 6] = [
+            &[],
+            &[b"f"],
+            &[b"f", b"--help"],
+            &[b"f", b"7", b"u", b"t"],
+            &[b"f", b"7", b"u", b"t", b"1"],
+            &[b"f", b"7", b"u", b"t", b"1", b"", b"a", b"b"],
+        ];
+        for args in rejected {
+            assert!(parse(args).is_none(), "{:?} reddedilmeliydi", args);
+        }
     }
 
     /// Yatay yerleşim ORTALAMA EKSİ SERT KENAR BOŞLUĞU olmalı, yalnızca
@@ -1500,9 +1609,9 @@ mod tests {
     /// Yalnızca ortalama, A4 @600 DPI'da ~4 mm'lik bir sağa kayma olurdu.
     #[test]
     fn test_band_placement_subtracts_hard_margin() {
-        // A4 @600 DPI, bu projenin PPD'sindeki gerçek sayılar:
+        // A4 @600 DPI, `Margins[0] = 12` yazan bir cups-filters'tan ölçüldü:
         // bant 620 B, CUPS satırı 595 B, sert kenar boşluğu 13 B.
-        let a4 = band_placement(620, 595, hard_margin_bytes(12, 600)).unwrap();
+        let a4 = band_placement(620, 595, hard_margin_bytes(12.0, 600)).unwrap();
         assert_eq!(
             a4,
             BandPlacement {
@@ -1575,9 +1684,9 @@ mod tests {
             );
         }
 
-        // PPD'nin gerçek değeri (12,5 pt kırpılınca 12) ve sınırın hemen altı
-        // kabul edilmeli.
-        for margin in [0, 12, 594] {
+        // PPD'nin gerçek değeri (12,5 pt yuvarlanınca 12 ya da 13) ve sınırın
+        // hemen altı kabul edilmeli.
+        for margin in [0, 12, 13, 594] {
             let mut header = valid_header();
             header.margins[0] = margin;
             assert!(
